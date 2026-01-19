@@ -1,0 +1,7 @@
+{
+  "name": "VocalSystems AI",
+  "description": "An analytical singing coach that visualizes pitch accuracy in real-time. It transforms songs into quantifiable data for precision vocal training.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
