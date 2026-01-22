@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { SongData, AppState, AnalysisResult } from './types';
+import { SongData, AppState, AnalysisResult, SessionLog } from './types';
 import { generateVocalExercise, analyzePerformance } from './services/geminiService';
 import { audioEngine } from './services/audioEngine';
 import PitchVisualizer from './components/PitchVisualizer';
+import AdMobBanner from './components/AdMobBanner';
 
 // --- Helpers for Note Parsing ---
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -30,12 +31,6 @@ const midiToNote = (midi: number): string => {
 };
 
 // --- Icons ---
-const MicIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-  </svg>
-);
-
 const PlayIcon = () => (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
       <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
@@ -72,20 +67,155 @@ const MinusIcon = () => (
   </svg>
 );
 
-const SparklesIcon = () => (
+const ChartBarIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 9l2.846-.813a4.5 4.5 0 003.09-3.09L9 2.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 9l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
   </svg>
 );
+
+const HomeIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
+  </svg>
+);
+
+const MicIcon = () => (
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+    </svg>
+);
+
+
+// --- Exercise Data ---
+const EXERCISE_CATEGORIES = [
+  {
+    category: "The Daily Dozen",
+    color: "text-yellow-400",
+    description: "The essential daily regimen for vocal mastery.",
+    exercises: [
+        { title: "1. Breath Activation", desc: "Hissing and humming to engage support." },
+        { title: "2. The Siren (Lip Trill)", desc: "Smooth octave slide to connect registers." },
+        { title: "3. Sustained Root (Messa di Voce)", desc: "Single note dynamic swell < >." },
+        { title: "4. The 5-Note Scale", desc: "Basic major scale agility (1-2-3-4-5-4-3-2-1)." },
+        { title: "5. Major Triad Arpeggio", desc: "Precision tuning on 1-3-5." },
+        { title: "6. Staccato Bounce", desc: "Diaphragm activation with short, detached notes." },
+        { title: "7. Octave Leap", desc: "Clean jumps from low to high." },
+        { title: "8. The Minor Mood", desc: "Minor scale proficiency for emotional range." },
+        { title: "9. Interval Jumps (Thirds)", desc: "1-3, 2-4, 3-5 pattern for ear training." },
+        { title: "10. The Nasal Resonance", desc: "'Nay Nay Nay' for forward placement." },
+        { title: "11. Rapid Agility Turn", desc: "Fast neighbor tone decoration." },
+        { title: "12. The Cool Down Slide", desc: "Gentle descending glides to relax." }
+    ]
+  },
+  {
+    category: "Basic",
+    color: "text-emerald-500",
+    description: "Fundamental stability and pitch matching.",
+    exercises: [
+      { title: "Sustained Root", desc: "Unwavering pitch stability on a single note (Sa)." },
+      { title: "The Perfect Fifth", desc: "Tuning the fundamental interval (Sa-Pa) for grounding." },
+      { title: "Major Triad Lock", desc: "Basic 1-3-5 arpeggio to establish key center." },
+      { title: "The 5-Note Scale", desc: "Simple stepwise motion (Sa-Re-Ga-Ma-Pa)." },
+      { title: "Gentle Octave", desc: "Low to high root jump to wake up the range." }
+    ]
+  },
+  {
+    category: "Lip Trills",
+    color: "text-blue-400",
+    description: "Breath management and warm-up.",
+    exercises: [
+      { title: "The Engine Start", desc: "Short rumbles to engage breath support." },
+      { title: "Triad Bubbles", desc: "Bouncing on the major triad with consistent airflow." },
+      { title: "The Siren Glide", desc: "Smooth continuous slide up and down." }
+    ]
+  },
+  {
+    category: "Resonance Point Search",
+    color: "text-purple-400",
+    description: "Finding placement: Mask, Chest, Head, Mix.",
+    exercises: [
+      { title: "The Hum (Mask)", desc: "Forward placement using 'Mmm' sound." },
+      { title: "The Ng Ring (Nasal)", desc: "Brightening tone with nasopharyngeal resonance." },
+      { title: "The Ah Open (Chest)", desc: "Deep, warm resonance in the chest cavity." },
+      { title: "The Oo Focus (Head)", desc: "Narrow, focused beam for upper register." },
+      { title: "The Nay Nasty (Mix)", desc: "Pharyngeal 'witchy' sound to connect registers." }
+    ]
+  },
+  {
+    category: "Throat Relaxation",
+    color: "text-teal-400",
+    description: "Releasing tension.",
+    exercises: [
+      { title: "The Yawn-Sigh", desc: "Descending slide with a lowered larynx." },
+      { title: "Vocal Fry Onset", desc: "Relaxing the cords with low frequency creaks." }
+    ]
+  },
+  {
+    category: "Fine Vocals Technique",
+    color: "text-amber-400",
+    description: "Dynamics and articulation.",
+    exercises: [
+      { title: "Messa di Voce", desc: "Swell from soft to loud and back on one note." },
+      { title: "Vowel Morphing", desc: "Smooth transition (Ah-Eh-Ee) without changing tone." },
+      { title: "The Gruppetto Turn", desc: "Rapid ornamentation around a target note." }
+    ]
+  },
+  {
+    category: "Slides",
+    color: "text-pink-400",
+    description: "Portamento and smooth connection.",
+    exercises: [
+      { title: "Semitone Micro-Slide", desc: "Precise minimal movement." },
+      { title: "Whole Tone Slide", desc: "Controlled short glides." },
+      { title: "Third Slide", desc: "Connecting intervals without steps." },
+      { title: "Fifth Glide", desc: "Wider smooth movement." },
+      { title: "Octave Portamento", desc: "Full register connection." },
+      { title: "The Rollercoaster", desc: "1.5 Octave rapid ascent and descent." }
+    ]
+  },
+  {
+    category: "Expanding Range",
+    color: "text-red-400",
+    description: "Safely stretching high and low limits.",
+    exercises: [
+      { title: "Slow Siren Ascent", desc: "Careful stretching to the top." },
+      { title: "Fast Siren Oscillations", desc: "Flexible elasticity work." },
+      { title: "Arpeggio 1-3-5-8", desc: "Standard octave extension." },
+      { title: "Arpeggio 1-3-5-8-10", desc: "Pushing beyond the octave." },
+      { title: "Descending Cascade", desc: "Starting high to bring head voice down." },
+      { title: "Passaggio Sustain", desc: "Holding notes in the break area." },
+      { title: "Chromatic Crawl", desc: "Semitone steps to the edge of range." },
+      { title: "Full Sweep", desc: "Lowest growl to highest whistle." }
+    ]
+  },
+  {
+    category: "Extra Challenges",
+    color: "text-white",
+    description: "Advanced stylistic workouts.",
+    exercises: [
+      { title: "The Omkara Stabilizer", desc: "Meditative Hindustani endurance." },
+      { title: "The Alankar Accelerator", desc: "Rapid Indian pitch permutations." },
+      { title: "The Mercury Belting", desc: "Queen-style high energy stamina." }
+    ]
+  }
+];
 
 const App: React.FC = () => {
   // State
   const [appState, setAppState] = useState<AppState>(AppState.IDLE);
   const [selectedExercise, setSelectedExercise] = useState('');
+  const [currentCategory, setCurrentCategory] = useState('');
   const [songData, setSongData] = useState<SongData | null>(null);
   const [transpose, setTranspose] = useState(0); // Semitones
-  const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5 to 1.5
   
+  // History State
+  const [history, setHistory] = useState<SessionLog[]>([]);
+
+  // Audio Control
+  const [currentBPM, setCurrentBPM] = useState(60);
+  const [metronomeEnabled, setMetronomeEnabled] = useState(true);
+  const [micBoost, setMicBoost] = useState(false);
+
   // User Profile State
   const [userRangeMin, setUserRangeMin] = useState('C3');
   const [userRangeMax, setUserRangeMax] = useState('C4');
@@ -94,8 +224,6 @@ const App: React.FC = () => {
   const [isSessionActive, setIsSessionActive] = useState(false); // If the engine is technically running
   const [isPaused, setIsPaused] = useState(false); // If time is manually paused
   const [isReady, setIsReady] = useState(false); // For the overlay
-  const [waitMode, setWaitMode] = useState(false); // "Wait for Note" mode
-  const [isWaitingForNote, setIsWaitingForNote] = useState(false); // Visual feedback for wait mode
   
   const [currentTime, setCurrentTime] = useState(0);
   const [userPitchHistory, setUserPitchHistory] = useState<{ time: number; pitch: number }[]>([]);
@@ -109,8 +237,10 @@ const App: React.FC = () => {
   const accumulatedTimeRef = useRef<number>(0);
   const lastPitchTimeRef = useRef<number>(0);
   const lastChordIndexRef = useRef<number>(-1);
+  const lastBeatRef = useRef<number>(-1);
   const playbackSpeedRef = useRef(1.0);
   const currentPitchRef = useRef<number>(-1);
+  const metronomeEnabledRef = useRef(true);
   
   // Critical flags as refs to avoid closure staleness in loop
   const isSessionActiveRef = useRef(false);
@@ -118,15 +248,39 @@ const App: React.FC = () => {
 
   // Sync ref with state
   useEffect(() => {
-    playbackSpeedRef.current = playbackSpeed;
-  }, [playbackSpeed]);
+    // Logic: If song is 90 BPM, and current is 90 BPM, speed is 1.0.
+    // If current is 45 BPM, speed is 0.5.
+    if (songData?.bpm) {
+      playbackSpeedRef.current = currentBPM / songData.bpm;
+    } else {
+      playbackSpeedRef.current = 1.0;
+    }
+  }, [currentBPM, songData]);
 
-  // Load preferences
+  useEffect(() => {
+    metronomeEnabledRef.current = metronomeEnabled;
+  }, [metronomeEnabled]);
+
+  // Handle Mic Boost
+  useEffect(() => {
+      audioEngine.setMicBoost(micBoost);
+  }, [micBoost]);
+
+  // Load preferences & History
   useEffect(() => {
     const savedMin = localStorage.getItem('userRangeMin');
     const savedMax = localStorage.getItem('userRangeMax');
+    const savedHistory = localStorage.getItem('vocalHistory');
+    
     if (savedMin) setUserRangeMin(savedMin);
     if (savedMax) setUserRangeMax(savedMax);
+    if (savedHistory) {
+        try {
+            setHistory(JSON.parse(savedHistory));
+        } catch (e) {
+            console.error("Failed to load history", e);
+        }
+    }
   }, []);
 
   // Save preferences
@@ -135,6 +289,13 @@ const App: React.FC = () => {
     setUserRangeMax(max);
     localStorage.setItem('userRangeMin', min);
     localStorage.setItem('userRangeMax', max);
+  };
+
+  // Save History
+  const saveSessionLog = (log: SessionLog) => {
+      const updated = [log, ...history];
+      setHistory(updated);
+      localStorage.setItem('vocalHistory', JSON.stringify(updated));
   };
 
   // Derived song stats for visualizer with Transpose logic
@@ -170,16 +331,21 @@ const App: React.FC = () => {
 
   // --- Handlers ---
 
-  const handleStartExercise = async (exerciseName: string) => {
-    setSelectedExercise(exerciseName);
+  const handleStartExercise = async (title: string, desc: string, category: string) => {
+    const fullName = `${title} (${desc})`;
+    setSelectedExercise(fullName);
+    setCurrentCategory(category);
     setAppState(AppState.GENERATING);
     setErrorMsg(null);
     setTranspose(0);
-    setPlaybackSpeed(1.0);
-    setWaitMode(false);
     try {
-      const data = await generateVocalExercise(exerciseName);
+      const data = await generateVocalExercise(fullName);
       
+      // --- START BUFFER (BREATH TIME) ---
+      const START_BUFFER = 4.0;
+      data.notes = data.notes.map(n => ({...n, startTime: n.startTime + START_BUFFER}));
+      data.chords = data.chords.map(c => ({...c, time: c.time + START_BUFFER}));
+
       // --- Auto Transpose Logic ---
       const minMidi = noteToMidi(userRangeMin) || 48; // Default C3
       const maxMidi = noteToMidi(userRangeMax) || 60; // Default C4
@@ -192,9 +358,7 @@ const App: React.FC = () => {
           const songMax = Math.max(...songPitches);
           const songCenter = (songMin + songMax) / 2;
 
-          // Shift song center to match user center
           let shift = Math.round(userCenter - songCenter);
-          // Keep it reasonable (within +/- 2 octaves)
           if (shift > 24) shift = 24;
           if (shift < -24) shift = -24;
           
@@ -202,6 +366,7 @@ const App: React.FC = () => {
       }
 
       setSongData(data);
+      setCurrentBPM(data.bpm); // Set slider to default song BPM
       setAppState(AppState.READY);
       setIsReady(true);
     } catch (e) {
@@ -214,6 +379,8 @@ const App: React.FC = () => {
   const startSession = async () => {
     try {
       await audioEngine.startMicrophone();
+      // Apply existing boost state
+      audioEngine.setMicBoost(micBoost);
       
       // Update Refs first (Synchronous for loop)
       isSessionActiveRef.current = true;
@@ -227,6 +394,7 @@ const App: React.FC = () => {
       lastFrameTimeRef.current = performance.now();
       accumulatedTimeRef.current = 0;
       lastChordIndexRef.current = -1;
+      lastBeatRef.current = -1;
       setUserPitchHistory([]);
       
       setAppState(AppState.PLAYING);
@@ -270,6 +438,11 @@ const App: React.FC = () => {
       setCurrentTime(accumulatedTimeRef.current);
       // Reset chord indexing so we pick up correct chord
       lastChordIndexRef.current = -1; 
+      // Reset beat to avoid spamming clicks
+      if (songData) {
+        const beatDuration = 60 / songData.bpm;
+        lastBeatRef.current = Math.floor(accumulatedTimeRef.current / beatDuration);
+      }
       audioEngine.stopBackingTrack();
   };
 
@@ -307,71 +480,63 @@ const App: React.FC = () => {
     const accuracy = totalSamples > 0 ? (hits / totalSamples) * 100 : 0;
     const avgDev = totalSamples > 0 ? totalDeviation / totalSamples : 0;
 
+    // --- Save to History ---
+    const sessionLog: SessionLog = {
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+        exerciseTitle: songData.title,
+        category: currentCategory,
+        accuracy: accuracy,
+        avgDeviation: avgDev
+    };
+    saveSessionLog(sessionLog);
+
     const result = await analyzePerformance(songData, accuracy, avgDev);
     setAnalysis(result);
     setAppState(AppState.FINISHED);
 
-  }, [songData, transposedNotes, userPitchHistory]);
+  }, [songData, transposedNotes, userPitchHistory, currentCategory]);
 
   const gameLoop = useCallback(() => {
-    // Check refs instead of state to avoid stale closures
     if (!isSessionActiveRef.current || !songData) return;
 
     const now = performance.now();
     const delta = (now - lastFrameTimeRef.current) / 1000;
     lastFrameTimeRef.current = now;
 
-    // Guard against large deltas (e.g. switching tabs)
     if (delta > 0.1) {
         requestRef.current = requestAnimationFrame(gameLoop);
         return;
     }
 
-    // 1. Audio Pitch Detection (Always runs, even if paused)
-    if (now - lastPitchTimeRef.current > 40) { // ~25fps update
-         const freq = audioEngine.getPitch();
-         const midi = audioEngine.freqToMidi(freq);
-         currentPitchRef.current = midi;
-         
-         // Only record history if pitch is valid or we want to show gaps
-         setUserPitchHistory(prev => [...prev, { time: accumulatedTimeRef.current, pitch: midi }]);
+    // 1. Audio Pitch Detection
+    if (now - lastPitchTimeRef.current > 40) { 
+         const pitch = audioEngine.getPitch();
+         currentPitchRef.current = pitch;
+         setUserPitchHistory(prev => [...prev, { time: accumulatedTimeRef.current, pitch: pitch }]);
          lastPitchTimeRef.current = now;
     }
 
-    // 2. Time Accumulation Logic
+    // 2. Time Accumulation
     if (!isPausedRef.current) {
-        let shouldAdvance = true;
-
-        // WAIT MODE LOGIC (RELAXED - VOICE ACTIVATION)
-        if (waitMode) {
-             const elapsed = accumulatedTimeRef.current;
-             // Check if we are inside a note
-             const currentNote = transposedNotes.find(n => elapsed >= n.startTime && elapsed <= (n.startTime + n.duration));
-             
-             if (currentNote) {
-                 // Relaxed Check: Only wait if the user is completely silent (pitch <= 0).
-                 if (currentPitchRef.current <= 0) {
-                     shouldAdvance = false;
-                     setIsWaitingForNote(true);
-                 } else {
-                     setIsWaitingForNote(false);
-                 }
-             } else {
-                 setIsWaitingForNote(false);
-             }
-        } else {
-             setIsWaitingForNote(false);
-        }
-
-        if (shouldAdvance) {
-            accumulatedTimeRef.current += delta * playbackSpeedRef.current;
-        }
+        accumulatedTimeRef.current += delta * playbackSpeedRef.current;
     }
 
     const elapsed = accumulatedTimeRef.current;
     setCurrentTime(elapsed);
 
-    // 3. Play Backing Chords
+    // 3. Metronome
+    if (metronomeEnabledRef.current && !isPausedRef.current) {
+         const beatDuration = 60 / songData.bpm; 
+         const currentBeat = Math.floor(elapsed / beatDuration);
+         
+         if (currentBeat > lastBeatRef.current) {
+             audioEngine.playMetronomeClick();
+             lastBeatRef.current = currentBeat;
+         }
+    }
+
+    // 4. Play Backing Chords
     if (!isPausedRef.current) {
         if (songData.chords) {
             const chordIndex = songData.chords.findIndex((c, i) => {
@@ -389,7 +554,7 @@ const App: React.FC = () => {
         }
     }
 
-    // 4. End condition
+    // 5. End condition
     const lastNote = songData.notes[songData.notes.length - 1];
     const duration = Math.max(lastNote.startTime + lastNote.duration, songData.chords?.[songData.chords.length-1]?.time || 0) + 2;
     
@@ -399,7 +564,7 @@ const App: React.FC = () => {
     }
 
     requestRef.current = requestAnimationFrame(gameLoop);
-  }, [songData, transposedNotes, stopSession, waitMode]);
+  }, [songData, transposedNotes, stopSession]);
 
 
   // Clean up
@@ -414,102 +579,216 @@ const App: React.FC = () => {
 
   // --- Render Helpers ---
 
-  const ExerciseCard = ({ title, desc, focus, color, icon }: { title: string, desc: string, focus: string, color: string, icon: React.ReactNode }) => (
-    <button 
-      onClick={() => handleStartExercise(title + " " + desc)}
-      className="group relative flex flex-col items-start text-left p-6 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 transition-all duration-300 hover:transform hover:-translate-y-1 hover:shadow-xl w-full overflow-hidden"
-    >
-       <div className={`absolute top-0 right-0 p-4 opacity-50 group-hover:opacity-100 transition duration-500 ${color} scale-150 transform translate-x-4 -translate-y-4`}>
-          {icon}
-       </div>
-       <div className="relative z-10">
-         <h3 className="text-xl font-bold text-white mb-2 group-hover:text-primary-accent transition-colors">{title}</h3>
-         <p className="text-zinc-400 text-sm mb-4 leading-relaxed pr-8">{desc}</p>
-         <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 border border-zinc-800 px-2 py-1 rounded group-hover:border-primary-accent/50 group-hover:text-primary-accent transition-colors">
-           Skill: {focus}
-         </span>
-       </div>
-    </button>
-  );
+  const renderDashboard = () => {
+      // 1. Calculate Stats
+      const totalSessions = history.length;
+      const totalAccuracy = history.reduce((acc, curr) => acc + curr.accuracy, 0);
+      const averageAccuracy = totalSessions > 0 ? totalAccuracy / totalSessions : 0;
+      
+      // Determine Tier
+      let tier = "Beginner";
+      if (totalSessions > 10) tier = "Apprentice";
+      if (totalSessions > 50) tier = "Vocalist";
+      if (totalSessions > 100) tier = "Virtuoso";
+
+      // 2. Recommendations Logic
+      // Group by category average
+      const categoryStats: {[key:string]: {sum: number, count: number}} = {};
+      history.forEach(h => {
+          if (!categoryStats[h.category]) categoryStats[h.category] = { sum: 0, count: 0 };
+          categoryStats[h.category].sum += h.accuracy;
+          categoryStats[h.category].count += 1;
+      });
+
+      let weakestCategory = "";
+      let minAvg = 101;
+
+      Object.keys(categoryStats).forEach(cat => {
+          const avg = categoryStats[cat].sum / categoryStats[cat].count;
+          if (avg < minAvg) {
+              minAvg = avg;
+              weakestCategory = cat;
+          }
+      });
+
+      // Default recommendation if no history
+      if (!weakestCategory) weakestCategory = "The Daily Dozen";
+
+      // Find an exercise in that category
+      const recCategory = EXERCISE_CATEGORIES.find(c => c.category === weakestCategory) || EXERCISE_CATEGORIES[0];
+      const recExercise = recCategory.exercises[Math.floor(Math.random() * recCategory.exercises.length)];
+
+      return (
+          <div className="flex flex-col h-full max-w-5xl mx-auto p-6 animate-fade-in w-full overflow-y-auto">
+              <div className="flex items-center justify-between mb-8 mt-8">
+                  <h1 className="text-3xl font-black text-white tracking-tighter">PROGRESS DASHBOARD</h1>
+                  <button 
+                      onClick={() => setAppState(AppState.IDLE)}
+                      className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-sm font-bold transition"
+                  >
+                      <HomeIcon /> LIBRARY
+                  </button>
+              </div>
+
+              {/* Stats Overview */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                  <div className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl">
+                      <div className="text-zinc-500 text-xs font-mono uppercase tracking-widest mb-1">Total Sessions</div>
+                      <div className="text-4xl font-black text-white">{totalSessions}</div>
+                  </div>
+                  <div className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl">
+                      <div className="text-zinc-500 text-xs font-mono uppercase tracking-widest mb-1">Avg Accuracy</div>
+                      <div className={`text-4xl font-black ${averageAccuracy >= 80 ? 'text-success' : 'text-warning'}`}>
+                          {averageAccuracy.toFixed(1)}%
+                      </div>
+                  </div>
+                  <div className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl relative overflow-hidden">
+                      <div className="text-zinc-500 text-xs font-mono uppercase tracking-widest mb-1">Vocal Tier</div>
+                      <div className="text-4xl font-black text-secondary-accent">{tier}</div>
+                      <div className="absolute -right-4 -bottom-4 opacity-10 text-9xl font-black text-white">{totalSessions}</div>
+                  </div>
+              </div>
+
+              {/* Recommendation Engine */}
+              <div className="bg-gradient-to-r from-zinc-900 to-zinc-800 border border-zinc-700 p-8 rounded-2xl mb-8 relative overflow-hidden">
+                  <div className="relative z-10">
+                    <h3 className="text-xl font-bold text-white mb-2 flex items-center gap-2">
+                        <svg className="w-5 h-5 text-primary-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                        RECOMMENDED FOCUS
+                    </h3>
+                    <p className="text-zinc-400 mb-6 text-sm max-w-2xl">
+                        Based on your performance data, your accuracy in <span className="text-white font-bold">{weakestCategory}</span> is lower than your average. 
+                        We recommend targeting this skill to balance your technique.
+                    </p>
+                    <button 
+                        onClick={() => handleStartExercise(recExercise.title, recExercise.desc, weakestCategory)}
+                        className="bg-primary-accent hover:bg-cyan-400 text-black font-bold py-3 px-8 rounded-lg transition shadow-lg hover:shadow-cyan-500/20"
+                    >
+                        START: {recExercise.title}
+                    </button>
+                  </div>
+                  {/* Decorative bg */}
+                  <div className="absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-primary-accent/10 to-transparent"></div>
+              </div>
+
+              {/* Recent History Chart (Simple Bar Visualization) */}
+              <div className="bg-zinc-900/50 border border-zinc-800 p-6 rounded-2xl mb-8">
+                  <h3 className="text-sm font-bold text-zinc-400 mb-6 uppercase tracking-widest">Performance Trend (Last 7 Sessions)</h3>
+                  <div className="flex items-end gap-4 h-32 w-full">
+                      {history.length === 0 && <div className="text-zinc-600 text-sm w-full text-center self-center">No data yet. Complete a session!</div>}
+                      {history.slice(0, 7).reverse().map((log, i) => (
+                          <div key={log.id} className="flex-1 flex flex-col items-center gap-2 group">
+                              <div className="w-full bg-zinc-800 rounded-t-sm relative h-full flex items-end overflow-hidden">
+                                  <div 
+                                    className={`w-full transition-all duration-1000 ${log.accuracy > 80 ? 'bg-success' : log.accuracy > 60 ? 'bg-warning' : 'bg-error'}`} 
+                                    style={{ height: `${log.accuracy}%` }}
+                                  ></div>
+                              </div>
+                              <div className="text-[10px] text-zinc-500 font-mono truncate w-full text-center group-hover:text-white transition-colors">{new Date(log.timestamp).toLocaleDateString(undefined, {month:'numeric', day:'numeric'})}</div>
+                          </div>
+                      ))}
+                  </div>
+              </div>
+
+              {/* History List */}
+              <div className="space-y-4">
+                  <h3 className="text-sm font-bold text-zinc-400 uppercase tracking-widest">Recent Activity</h3>
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
+                      {history.slice(0, 20).map((log, i) => (
+                          <div key={log.id} className="flex items-center justify-between p-4 border-b border-zinc-800 last:border-0 hover:bg-zinc-800/50 transition">
+                              <div>
+                                  <div className="font-bold text-white text-sm">{log.exerciseTitle}</div>
+                                  <div className="text-xs text-zinc-500">{log.category} • {new Date(log.timestamp).toLocaleDateString()}</div>
+                              </div>
+                              <div className="text-right">
+                                  <div className={`font-mono font-bold ${log.accuracy > 80 ? 'text-success' : 'text-zinc-400'}`}>
+                                      {log.accuracy.toFixed(0)}%
+                                  </div>
+                              </div>
+                          </div>
+                      ))}
+                      {history.length === 0 && (
+                          <div className="p-8 text-center text-zinc-600 text-sm">No history available.</div>
+                      )}
+                  </div>
+              </div>
+          </div>
+      );
+  };
 
   const renderInitialState = () => (
-    <div className="flex flex-col items-center justify-center h-full max-w-5xl mx-auto p-6 animate-fade-in w-full overflow-y-auto">
-      <div className="text-center space-y-6 mb-8 mt-12 md:mt-0">
-        <h1 className="text-4xl md:text-6xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-primary-accent via-white to-secondary-accent">
+    <div className="flex flex-col h-full max-w-6xl mx-auto p-6 animate-fade-in w-full overflow-y-auto">
+      {/* Header Section */}
+      <div className="text-center space-y-4 mb-6 mt-8 relative">
+        <h1 className="text-4xl md:text-5xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-primary-accent via-white to-secondary-accent">
           ULTRALEARNING // VOICE
         </h1>
-        <p className="text-zinc-400 font-mono text-sm max-w-xl mx-auto leading-relaxed">
-          From Beginner to Freddie Mercury. <br/>
-          Combining <span className="text-primary-accent">Indian Classical Intelligence</span> with <span className="text-secondary-accent">Rock Power Physiology</span>.
+        <p className="text-zinc-400 font-mono text-xs max-w-xl mx-auto">
+          Combined Hindustani & Western Pedagogy
         </p>
-      </div>
 
-      {/* Vocal Range Profile */}
-      <div className="w-full max-w-xl bg-zinc-900/50 border border-zinc-800 rounded-xl p-6 mb-12 backdrop-blur-sm">
-         <div className="flex items-center justify-between mb-4">
-            <h3 className="text-white font-bold text-sm flex items-center gap-2">
-               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-primary-accent">
-                 <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 6a7.5 7.5 0 107.5 7.5h-7.5V6z" />
-                 <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0013.5 3v7.5z" />
-               </svg>
-               VOCAL RANGE PROFILE
-            </h3>
-            <span className="text-[10px] text-zinc-500 uppercase">Auto-Transpose Enabled</span>
-         </div>
-         
-         <div className="grid grid-cols-2 gap-6">
-             <div className="space-y-2">
-                 <label className="text-xs text-zinc-400 font-mono uppercase">Lowest Note</label>
+        {/* Dashboard Button */}
+        <div className="absolute right-0 top-0 hidden md:block">
+            <button 
+                onClick={() => setAppState(AppState.DASHBOARD)}
+                className="flex items-center gap-2 text-xs font-bold text-zinc-400 hover:text-white transition bg-zinc-900 border border-zinc-800 px-3 py-2 rounded-lg"
+            >
+                <ChartBarIcon /> DASHBOARD
+            </button>
+        </div>
+
+        {/* Mobile Dashboard Button */}
+        <div className="md:hidden flex justify-center mt-4">
+             <button 
+                onClick={() => setAppState(AppState.DASHBOARD)}
+                className="flex items-center gap-2 text-xs font-bold text-zinc-400 hover:text-white transition bg-zinc-900 border border-zinc-800 px-3 py-2 rounded-lg"
+            >
+                <ChartBarIcon /> VIEW PROGRESS
+            </button>
+        </div>
+
+        {/* Quick Range Config */}
+        <div className="flex items-center justify-center gap-4 mt-4">
+             <div className="flex items-center gap-2 bg-zinc-900/80 px-4 py-2 rounded-full border border-zinc-800">
+                 <span className="text-xs text-zinc-500 font-mono">RANGE</span>
                  <input 
                     type="text" 
                     value={userRangeMin} 
                     onChange={(e) => saveRange(e.target.value.toUpperCase(), userRangeMax)}
-                    className="w-full bg-black border border-zinc-700 rounded p-2 text-center font-mono text-white focus:border-primary-accent focus:outline-none placeholder-zinc-700"
-                    placeholder="e.g. C3"
+                    className="w-8 bg-transparent text-center font-mono text-white focus:outline-none text-sm font-bold"
                  />
-             </div>
-             <div className="space-y-2">
-                 <label className="text-xs text-zinc-400 font-mono uppercase">Highest Note</label>
+                 <span className="text-zinc-600">-</span>
                  <input 
                     type="text" 
                     value={userRangeMax} 
                     onChange={(e) => saveRange(userRangeMin, e.target.value.toUpperCase())}
-                    className="w-full bg-black border border-zinc-700 rounded p-2 text-center font-mono text-white focus:border-primary-accent focus:outline-none placeholder-zinc-700"
-                    placeholder="e.g. C5"
+                    className="w-8 bg-transparent text-center font-mono text-white focus:outline-none text-sm font-bold"
                  />
              </div>
-         </div>
+        </div>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-6 w-full">
-        <ExerciseCard 
-          title="1. The Omkara Stabilizer" 
-          desc="Fundamental Hindustani 'Swar Sadhana'. Long, steady tones on Root and 5th to master breath support and intonation." 
-          focus="Foundation & Breath"
-          color="text-emerald-500"
-          icon={<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-24 h-24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9v-2h2v2zm0-4H9V8h2v4zm4 4h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg>} // Abstract logic icon
-        />
-        <ExerciseCard 
-          title="2. The Alankar Accelerator" 
-          desc="Indian 'Sargam' permutations (e.g. Sa-Re-Ga, Re-Ga-Ma). Rewires the brain for absolute pitch precision and rapid agility." 
-          focus="Neuro-Agility & Pitch"
-          color="text-primary-accent"
-          icon={<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-24 h-24"><path d="M16.05 3.029a.75.75 0 01.924.924l-3.5 17a.75.75 0 01-1.465-.302l1.69-8.196-4.654.957a.75.75 0 01-.892-.892l3.5-17a.75.75 0 011.465.302l-1.69 8.196 4.622-.999z" /></svg>}
-        />
-        <ExerciseCard 
-          title="3. The Mercury Belting" 
-          desc="Queen-style operatic power. Wide interval jumps and 'Aakar' open vowels to unlock upper chest and mixed voice." 
-          focus="Power & Range"
-          color="text-secondary-accent"
-          icon={<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-24 h-24"><path fillRule="evenodd" d="M9 4.5a.75.75 0 01.721.544l.813 2.846a3.75 3.75 0 002.576 2.576l2.846.813a.75.75 0 010 1.442l-2.846.813a3.75 3.75 0 00-2.576 2.576l-.813 2.846a.75.75 0 01-1.442 0l-.813-2.846a3.75 3.75 0 00-2.576-2.576l-2.846-.813a.75.75 0 010-1.442l2.846-.813a3.75 3.75 0 002.576-2.576L8.279 5.044A.75.75 0 019 4.5zM18 1.5a.75.75 0 01.728.568l.258 1.036c.236.94.97 1.674 1.91 1.91l1.036.258a.75.75 0 010 1.456l-1.036.258c-.94.236-1.674.97-1.91 1.91l-.258 1.036a.75.75 0 01-1.456 0l-.258-1.036a2.625 2.625 0 00-1.91-1.91l-1.036-.258a.75.75 0 010-1.456l1.036-.258a2.625 2.625 0 001.91-1.91l.258-1.036A.75.75 0 0118 1.5z" clipRule="evenodd" /></svg>}
-        />
-      </div>
-      
-      {/* Footer Info */}
-      <div className="grid grid-cols-3 gap-4 text-xs text-zinc-600 font-mono w-full max-w-lg pt-12 border-t border-zinc-900 mt-12 mx-auto text-center pb-8">
-         <div>[MODE: ULTRALEARNING]</div>
-         <div>[VER: 3.0.0]</div>
-         <div>[AI: ACTIVE]</div>
+      {/* Exercise Library Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-20">
+         {EXERCISE_CATEGORIES.map((category, idx) => (
+             <div key={idx} className="space-y-3">
+                 <div className={`text-sm font-bold uppercase tracking-widest ${category.color} border-b border-zinc-800 pb-2 mb-4`}>
+                    {category.category}
+                 </div>
+                 <div className="space-y-2">
+                     {category.exercises.map((ex, i) => (
+                         <button 
+                            key={i}
+                            onClick={() => handleStartExercise(ex.title, ex.desc, category.category)}
+                            className="w-full text-left p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/50 hover:bg-zinc-800 hover:border-zinc-600 transition group"
+                         >
+                            <div className="font-semibold text-zinc-200 text-sm group-hover:text-white mb-0.5">{ex.title}</div>
+                            <div className="text-[10px] text-zinc-500 line-clamp-1">{ex.desc}</div>
+                         </button>
+                     ))}
+                 </div>
+             </div>
+         ))}
       </div>
     </div>
   );
@@ -521,7 +800,7 @@ const App: React.FC = () => {
         <div className="absolute inset-2 border-r-2 border-b-2 border-secondary-accent rounded-full animate-spin-reverse"></div>
       </div>
       <p className="text-primary-accent font-mono animate-pulse">GENERATING EXERCISE ROUTINE...</p>
-      <p className="text-zinc-500 text-xs">Synthesizing Hindustani & Western Scales</p>
+      <p className="text-zinc-500 text-xs">Synthesizing Musical Pattern</p>
     </div>
   );
 
@@ -564,7 +843,6 @@ const App: React.FC = () => {
            <h2 className="text-xl font-bold text-white">{songData?.title}</h2>
            <div className="flex items-center gap-2">
                <span className="text-sm text-primary-accent font-mono">GOAL: {songData?.artist}</span>
-               {waitMode && <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-2 py-0.5 rounded border border-yellow-500/50">WAIT FOR VOICE</span>}
            </div>
         </div>
         
@@ -575,20 +853,20 @@ const App: React.FC = () => {
               <span className="text-xl font-black text-secondary-accent">{currentChord || '--'}</span>
            </div>
            
-           {/* Tempo Control */}
+           {/* Tempo Control (BPM) */}
            <div className="flex items-center gap-3 bg-black/40 px-3 py-1.5 rounded-md border border-zinc-800">
-             <span className="text-xs font-mono text-zinc-500 uppercase">Tempo</span>
+             <span className="text-xs font-mono text-zinc-500 uppercase">BPM</span>
              <input 
                type="range" 
-               min="0.5" 
-               max="1.5" 
-               step="0.1" 
-               value={playbackSpeed}
-               onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
-               className="w-24 h-1.5 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-primary-accent"
+               min="40" 
+               max="200" 
+               step="5" 
+               value={currentBPM}
+               onChange={(e) => setCurrentBPM(parseInt(e.target.value, 10))}
+               className="w-32 h-1.5 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-primary-accent"
              />
-             <span className="text-xs font-mono font-bold w-8 text-right text-primary-accent">
-               {playbackSpeed.toFixed(1)}x
+             <span className="text-xs font-mono font-bold w-12 text-right text-primary-accent">
+               {currentBPM}
              </span>
            </div>
 
@@ -622,7 +900,7 @@ const App: React.FC = () => {
             userPitchHistory={userPitchHistory}
             isPlaying={appState === AppState.PLAYING}
             isPaused={isPaused || appState === AppState.READY}
-            isWaiting={isWaitingForNote}
+            isWaiting={false}
             minPitch={minPitch}
             maxPitch={maxPitch}
          />
@@ -631,16 +909,24 @@ const App: React.FC = () => {
       {/* Transport Controls */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
          
-         {/* Left: Wait Mode Toggle */}
-         <div className="flex items-center gap-2 order-2 md:order-1">
-            <label className="flex items-center cursor-pointer group">
-                <div className="relative">
-                    <input type="checkbox" className="sr-only" checked={waitMode} onChange={() => setWaitMode(!waitMode)} />
-                    <div className={`block w-10 h-6 rounded-full transition ${waitMode ? 'bg-primary-accent' : 'bg-zinc-700'}`}></div>
-                    <div className={`dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition transform ${waitMode ? 'translate-x-4' : ''}`}></div>
-                </div>
-                <div className="ml-3 text-sm text-zinc-400 font-medium group-hover:text-white transition">Wait for Voice</div>
-            </label>
+         {/* Left: Metronome & Mic Boost Toggle */}
+         <div className="flex items-center gap-3 order-2 md:order-1">
+            <button 
+                onClick={() => setMetronomeEnabled(!metronomeEnabled)}
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold transition ${metronomeEnabled ? 'bg-primary-accent/20 text-primary-accent border border-primary-accent/50' : 'bg-zinc-800 text-zinc-500 border border-transparent'}`}
+            >
+                <div className={`w-2 h-2 rounded-full ${metronomeEnabled ? 'bg-primary-accent animate-pulse' : 'bg-zinc-600'}`}></div>
+                METRONOME
+            </button>
+
+            <button 
+                onClick={() => setMicBoost(!micBoost)}
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold transition ${micBoost ? 'bg-error/20 text-error border border-error/50' : 'bg-zinc-800 text-zinc-500 border border-transparent'}`}
+                title="Use if input is too quiet"
+            >
+                <MicIcon />
+                {micBoost ? 'BOOST ON' : 'MIC BOOST'}
+            </button>
          </div>
 
          {/* Center: Play/Seek Controls */}
@@ -726,10 +1012,16 @@ const App: React.FC = () => {
                REPEAT ROUTINE
              </button>
              <button 
+               onClick={() => setAppState(AppState.DASHBOARD)}
+               className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-3 rounded-lg transition"
+             >
+               VIEW PROGRESS
+             </button>
+             <button 
                onClick={() => { setAppState(AppState.IDLE); setSelectedExercise(''); setUserPitchHistory([]); }}
                className="flex-1 bg-white hover:bg-zinc-200 text-black font-bold py-3 rounded-lg transition"
              >
-               SELECT NEW EXERCISE
+               LIBRARY
              </button>
           </div>
 
@@ -738,15 +1030,15 @@ const App: React.FC = () => {
   );
 
   return (
-    <div className="h-screen w-screen bg-system-black text-zinc-100 font-sans selection:bg-primary-accent selection:text-black">
+    <div className="h-screen w-screen bg-system-black text-zinc-100 font-sans selection:bg-primary-accent selection:text-black flex flex-col">
       {/* Background Grid Pattern */}
       <div className="fixed inset-0 z-0 pointer-events-none opacity-20" 
            style={{ backgroundImage: 'linear-gradient(#333 1px, transparent 1px), linear-gradient(90deg, #333 1px, transparent 1px)', backgroundSize: '40px 40px' }}>
       </div>
 
-      <div className="relative z-10 h-full">
+      <div className="relative z-10 flex-grow min-h-0 overflow-hidden">
          {errorMsg && (
-           <div className="absolute top-4 left-1/2 transform -translate-x-1/2 bg-error text-white px-6 py-3 rounded-full shadow-lg font-bold text-sm animate-bounce">
+           <div className="absolute top-4 left-1/2 transform -translate-x-1/2 bg-error text-white px-6 py-3 rounded-full shadow-lg font-bold text-sm animate-bounce z-50">
               ERROR: {errorMsg}
            </div>
          )}
@@ -756,7 +1048,11 @@ const App: React.FC = () => {
          {(appState === AppState.READY || appState === AppState.PLAYING) && renderSession()}
          {appState === AppState.ANALYZING && renderLoading()}
          {appState === AppState.FINISHED && renderResults()}
+         {appState === AppState.DASHBOARD && renderDashboard()}
       </div>
+
+      {/* Persistent Ad Banner */}
+      <AdMobBanner />
     </div>
   );
 };

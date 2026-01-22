@@ -7,7 +7,7 @@ interface PitchVisualizerProps {
   userPitchHistory: { time: number; pitch: number }[];
   isPlaying: boolean;
   isPaused: boolean;
-  isWaiting: boolean;
+  isWaiting: boolean; // Kept in interface for compatibility but unused
   minPitch: number;
   maxPitch: number;
 }
@@ -27,10 +27,9 @@ const PitchVisualizer: React.FC<PitchVisualizerProps> = ({
   // Visual config
   const SECONDS_ON_SCREEN = 5;
   const PIXELS_PER_SECOND = 150;
-  const NOTE_HEIGHT = 20; // px
+  const NOTE_HEIGHT = 24; // Taller lanes
   
-  // Calculate range to center view
-  const PITCH_RANGE = Math.max(24, maxPitch - minPitch + 10);
+  // Center view logic
   const CENTER_PITCH = (minPitch + maxPitch) / 2;
 
   useEffect(() => {
@@ -50,8 +49,8 @@ const PitchVisualizer: React.FC<PitchVisualizerProps> = ({
     const width = rect.width;
     const height = rect.height;
 
-    // Clear
-    ctx.fillStyle = '#0a0a0b'; // system-black
+    // Clear background
+    ctx.fillStyle = '#050505'; // Deep black
     ctx.fillRect(0, 0, width, height);
 
     // Coordinate helpers
@@ -61,187 +60,203 @@ const PitchVisualizer: React.FC<PitchVisualizerProps> = ({
     };
 
     const timeToX = (time: number) => {
-        // Current time is at 20% of the screen width (cursor)
-        const cursorX = width * 0.2;
+        const cursorX = width * 0.25; // Cursor at 25%
         return cursorX + (time - currentTime) * PIXELS_PER_SECOND;
     };
 
-    // --- Draw Grid ---
-    for (let p = Math.floor(minPitch - 5); p <= Math.ceil(maxPitch + 5); p++) {
+    // --- Draw Lanes (The "Instrument" Feel) ---
+    // Instead of a grid, we draw subtle tracks for every semitone
+    for (let p = Math.floor(minPitch - 2); p <= Math.ceil(maxPitch + 2); p++) {
        const y = pitchToY(p);
+       
+       // Lane Background
+       ctx.fillStyle = (p % 12 === 0 || p % 12 === 5 || p % 12 === 7) ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.01)';
+       ctx.fillRect(0, y - NOTE_HEIGHT/2, width, NOTE_HEIGHT);
+
+       // Semitone Line
        ctx.beginPath();
        ctx.moveTo(0, y);
        ctx.lineTo(width, y);
-       
-       if (p % 12 === 0) { // C notes
-           ctx.strokeStyle = '#27272a';
-           ctx.lineWidth = 2;
-       } else {
-           ctx.strokeStyle = '#18181b';
-           ctx.lineWidth = 1;
-       }
+       ctx.strokeStyle = (p % 12 === 0) ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.02)';
+       ctx.lineWidth = 1;
        ctx.stroke();
 
+       // Note Label (Subtle)
        if (p % 12 === 0) {
            ctx.fillStyle = '#52525b';
-           ctx.font = '10px JetBrains Mono';
-           ctx.fillText(`C${Math.floor(p/12) - 1}`, 5, y - 2);
+           ctx.font = '10px Inter';
+           ctx.fillText(`C${Math.floor(p/12) - 1}`, 10, y + 4);
        }
     }
 
-    // --- Draw Target Notes ---
+    // --- Draw Target Notes (The "Rails") ---
     notes.forEach(note => {
       const x = timeToX(note.startTime);
       const w = note.duration * PIXELS_PER_SECOND;
       const y = pitchToY(note.pitch);
 
-      // Only draw if visible
       if (x + w > 0 && x < width) {
-        // Highlight active note
         const isActive = currentTime >= note.startTime && currentTime <= note.startTime + note.duration;
         
-        const grad = ctx.createLinearGradient(x, y, x + w, y);
-        if (isActive && isWaiting) {
-             grad.addColorStop(0, '#f59e0b'); // Warning amber (waiting)
-             grad.addColorStop(1, '#fbbf24');
-        } else if (isActive) {
-             grad.addColorStop(0, '#06b6d4'); // Active Cyan
-             grad.addColorStop(1, '#67e8f9');
+        // Draw the "Rail"
+        ctx.beginPath();
+        // Rounded pill shape
+        ctx.roundRect(x, y - NOTE_HEIGHT/2 + 4, w, NOTE_HEIGHT - 8, 4);
+        
+        if (isActive) {
+             ctx.fillStyle = '#0891b2'; // Cyan
+             // Glow
+             ctx.shadowBlur = 15;
+             ctx.shadowColor = '#22d3ee';
         } else {
-             grad.addColorStop(0, '#0e7490'); // Darker Cyan
-             grad.addColorStop(1, '#06b6d4');
+             ctx.fillStyle = '#1e293b'; // Slate 800
+             ctx.shadowBlur = 0;
         }
         
-        ctx.fillStyle = grad;
-        // Rounded rect
-        ctx.beginPath();
-        ctx.roundRect(x, y - NOTE_HEIGHT/2 + 2, w, NOTE_HEIGHT - 4, 4);
         ctx.fill();
+        ctx.shadowBlur = 0; // Reset
 
         // Lyric
-        ctx.fillStyle = '#e4e4e7';
-        ctx.font = isActive ? 'bold 16px Inter' : 'bold 14px Inter';
-        ctx.fillText(note.lyric, x + 5, y - NOTE_HEIGHT/2 - 5);
+        ctx.fillStyle = isActive ? '#fff' : '#94a3b8';
+        ctx.font = isActive ? '600 14px Inter' : '500 12px Inter';
+        ctx.textAlign = 'center';
+        ctx.fillText(note.lyric, x + w/2, y - NOTE_HEIGHT/2 - 8);
+        ctx.textAlign = 'start';
       }
     });
 
-    // --- Draw User Pitch Trail ---
+    // --- Draw User Pitch Trail (The "Fluid Line") ---
     if (userPitchHistory.length > 1) {
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      // Use a distinct, bright color for user voice
-      ctx.strokeStyle = '#facc15'; // Yellow-400 (bright yellow)
       
-      let started = false;
-      let pathStarted = false;
+      // We render segments. If there's a gap in time or pitch, we break the line.
+      let isDrawing = false;
 
-      // Optimize loop: start from index that might be on screen
-      // Assuming sorted by time.
-      // We want time > currentTime - (0.2 * width / PPS) - buffer
-      // It's safer to just loop all for now unless huge history.
+      ctx.beginPath();
       
-      for (let i = 0; i < userPitchHistory.length; i++) {
-        const point = userPitchHistory[i];
-        const x = timeToX(point.time);
+      for (let i = 0; i < userPitchHistory.length - 1; i++) {
+        const p1 = userPitchHistory[i];
+        const p2 = userPitchHistory[i+1];
         
-        // Skip points far off screen to the left, but keep one for line connection
-        if (x < -100) continue;
-        // Stop if off screen to the right
-        if (x > width + 100) break;
+        const x1 = timeToX(p1.time);
+        const y1 = pitchToY(p1.pitch);
+        const x2 = timeToX(p2.time);
+        const y2 = pitchToY(p2.pitch);
 
-        const y = pitchToY(point.pitch);
+        // Clip
+        if (x1 < -50) continue;
+        if (x1 > width + 50) break;
 
-        // Gap detection (if pitch is 0 or silence)
-        if (point.pitch <= 0) {
-            if (pathStarted) {
-                ctx.stroke();
-                pathStarted = false;
-            }
-            started = false;
+        // Break line if silence (pitch -1) or huge jump
+        if (p1.pitch <= 0 || Math.abs(p1.pitch - p2.pitch) > 10) {
+            ctx.stroke();
+            ctx.beginPath();
+            isDrawing = false;
             continue;
         }
 
-        if (!started) {
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          started = true;
-          pathStarted = true;
-        } else {
-          ctx.lineTo(x, y);
+        // Logic for "Locked" color
+        // Check if p1 is "in tune" (within 0.2 semitones of an integer)
+        const deviation = Math.abs(p1.pitch - Math.round(p1.pitch));
+        const isLocked = deviation < 0.15;
+        
+        if (!isDrawing) {
+            ctx.moveTo(x1, y1);
+            isDrawing = true;
         }
+        
+        // Curve smoothing (Quad)
+        const xc = (x1 + x2) / 2;
+        const yc = (y1 + y2) / 2;
+        ctx.quadraticCurveTo(x1, y1, xc, yc);
       }
-      if (pathStarted) ctx.stroke();
+      
+      ctx.strokeStyle = '#facc15'; // Primary Yellow
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.4)';
+      ctx.stroke();
+      ctx.shadowBlur = 0;
 
-      // --- Draw Current Pitch Indicator (Head) ---
+      // --- Draw "The Head" (Current Pitch) ---
       const lastPoint = userPitchHistory[userPitchHistory.length - 1];
       if (lastPoint && lastPoint.pitch > 0) {
           const headX = timeToX(lastPoint.time);
           const headY = pitchToY(lastPoint.pitch);
           
+          // Determine "Lock" status for the head visual
+          const nearestSemitone = Math.round(lastPoint.pitch);
+          const deviation = Math.abs(lastPoint.pitch - nearestSemitone);
+          const isLocked = deviation < 0.15; // 15 cents
+
           if (headX > -50 && headX < width + 50) {
+              
+              // 1. Draw "Magnet" Guide if locked
+              if (isLocked) {
+                  const lockY = pitchToY(nearestSemitone);
+                  ctx.beginPath();
+                  ctx.moveTo(headX - 10, lockY);
+                  ctx.lineTo(headX + 10, lockY);
+                  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                  ctx.lineWidth = 1;
+                  ctx.stroke();
+              }
+
+              // 2. Draw Head
               ctx.beginPath();
-              ctx.arc(headX, headY, 6, 0, Math.PI * 2);
-              ctx.fillStyle = '#fef08a'; // Yellow-200
+              ctx.arc(headX, headY, isLocked ? 6 : 4, 0, Math.PI * 2);
+              
+              if (isLocked) {
+                  ctx.fillStyle = '#fff'; // Pure white hot center
+                  ctx.shadowBlur = 20;
+                  ctx.shadowColor = '#fff';
+              } else {
+                  ctx.fillStyle = '#facc15';
+                  ctx.shadowBlur = 0;
+              }
+              
               ctx.fill();
-              ctx.strokeStyle = '#fff';
-              ctx.lineWidth = 2;
-              ctx.stroke();
+              ctx.shadowBlur = 0;
           }
       }
     }
 
     // --- Playhead Cursor ---
-    const cursorX = width * 0.2;
-    ctx.strokeStyle = isWaiting ? '#f59e0b' : '#ffffff';
-    ctx.lineWidth = isWaiting ? 3 : 2;
+    const cursorX = width * 0.25;
+    
+    // Gradient Line
+    const grad = ctx.createLinearGradient(cursorX, 0, cursorX, height);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cursorX, 0);
     ctx.lineTo(cursorX, height);
     ctx.stroke();
 
-    // Glow effect
-    ctx.shadowBlur = 15;
-    ctx.shadowColor = isWaiting ? '#f59e0b' : '#ffffff';
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    
-    // Status Text
-    if (isWaiting) {
-        ctx.fillStyle = '#f59e0b';
-        ctx.font = 'bold 24px JetBrains Mono';
-        ctx.textAlign = 'center';
-        ctx.fillText("SING TO PLAY", width/2, height/2);
-        ctx.textAlign = 'start'; // reset
-    }
-
-    if (isPaused && !isWaiting) {
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.fillRect(0,0,width,height);
-        
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 32px JetBrains Mono';
-        ctx.textAlign = 'center';
-        ctx.fillText("PAUSED", width/2, height/2);
-        ctx.textAlign = 'start';
-    }
-
   }, [notes, currentTime, userPitchHistory, minPitch, maxPitch, isPaused, isWaiting]);
 
   return (
-    <div className="w-full h-full relative bg-system-black border border-system-gray rounded-lg overflow-hidden shadow-2xl">
+    <div className="w-full h-full relative bg-black border border-zinc-900 rounded-2xl overflow-hidden shadow-2xl ring-1 ring-zinc-800">
       <canvas 
         ref={canvasRef} 
         className="w-full h-full block"
       />
-      {/* Legend / Status */}
-      <div className="absolute top-4 right-4 flex flex-col gap-2 pointer-events-none">
-        <div className="text-xs font-mono text-zinc-500">VIZ_ENGINE_V1 // {isPlaying ? 'LIVE' : 'STANDBY'}</div>
+      
+      {/* HUD Layers */}
+      <div className="absolute top-6 right-6 flex flex-col gap-1 pointer-events-none text-right">
         {isPlaying && (
-           <div className="flex items-center gap-2 justify-end">
-              <span className="text-[10px] text-yellow-400 font-bold uppercase tracking-wider">Mic Input</span>
-              <div className="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></div>
-           </div>
+           <>
+             <div className="flex items-center gap-2 justify-end">
+                <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div>
+                <span className="text-xs font-bold text-zinc-300 tracking-wider">LIVE INPUT</span>
+             </div>
+             <div className="text-[10px] text-zinc-600 font-mono">STABILIZATION: ACTIVE</div>
+           </>
         )}
       </div>
     </div>

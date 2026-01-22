@@ -1,3 +1,4 @@
+
 export interface Note {
   pitch: number; // MIDI note number (e.g., 60 is Middle C)
   startTime: number; // Start time in seconds
@@ -26,11 +27,21 @@ export interface AnalysisResult {
   feedback: string;
 }
 
+export interface SessionLog {
+  id: string;
+  timestamp: number;
+  exerciseTitle: string;
+  category: string;
+  accuracy: number;
+  avgDeviation: number;
+}
+
 export enum AppState {
   IDLE = 'IDLE',
   GENERATING = 'GENERATING',
   READY = 'READY',
   PLAYING = 'PLAYING',
   FINISHED = 'FINISHED',
-  ANALYZING = 'ANALYZING'
+  ANALYZING = 'ANALYZING',
+  DASHBOARD = 'DASHBOARD'
 }
